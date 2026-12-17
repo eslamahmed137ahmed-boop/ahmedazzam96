@@ -125,10 +125,12 @@ test('ملف طفل بقواعد حماية وجدول استخدام وتقري
   assert.equal(c2.status, 201);
   assert.equal(c2.data.child.level, 'strict', 'العمر 8 سنوات يحصل تلقائيًا على المستوى الصارم');
   const patch = await call('PATCH', `/children/${childId}`, {
-    dailyLimitMinutes: 120, blockedDomains: ['example-blocked.com'], allowedDomains: ['school.edu'],
+    dailyLimitMinutes: 120, blocklist: ['example-blocked.com'], allowlist: ['school.edu'],
   });
   assert.equal(patch.status, 200);
-  assert.ok(patch.data.child.blockedDomains.includes('example-blocked.com'));
+  assert.equal(patch.data.child.dailyLimitMinutes, 120);
+  assert.ok(patch.data.child.blocklist.includes('example-blocked.com'));
+  assert.ok(patch.data.child.allowlist.includes('school.edu'));
   const usage = await call('GET', `/children/${childId}/usage?days=7`);
   assert.equal(usage.status, 200);
   assert.ok(Array.isArray(usage.data.daily || usage.data.days || usage.data.usage?.daily || []));
