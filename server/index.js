@@ -34,6 +34,14 @@ app.get('/healthz', (req, res) => {
   }
 });
 
+// وكيل حارس البيت المنزلي: ملف قابل للتنزيل مباشرة من التطبيق (لا يحتاج نسخًا يدويًا)
+app.get('/agent.mjs', (req, res) => {
+  const file = path.join(root, 'agent', 'home-agent.mjs');
+  if (!fs.existsSync(file)) return res.status(404).type('text/plain; charset=utf-8').send('ملف الوكيل غير موجود');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.type('text/javascript; charset=utf-8').send(fs.readFileSync(file, 'utf8'));
+});
+
 // الملفات العامة (manifest، الأيقونات، سكربت التثبيت)
 if (fs.existsSync(publicDir)) app.use(express.static(publicDir));
 

@@ -315,7 +315,7 @@ function buildOptimize(db, network) {
 async function scanNetwork(network) {
   const db = getDb();
   const cache = db.routerCache[network.id] || {};
-  const out = { supported: false, sources: [], added: 0, updated: 0, message: '', routerError: '' };
+  const out = { supported: false, sources: [], added: 0, updated: 0, found: 0, message: '', routerError: '', agentOnline: 0 };
   const integration = network.integration || { type: 'none' };
   if (integration.type && integration.type !== 'none') {
     const driver = getDriver(integration.type);
@@ -325,6 +325,7 @@ async function scanNetwork(network) {
         const res = mergeDiscovered(db, network.id, hosts, 'router');
         out.supported = true;
         out.sources.push('router');
+        out.found += hosts.length;
         out.added += res.added.length;
         out.updated += res.updated.length;
         db.routerCache[network.id] = {
@@ -335,19 +336,43 @@ async function scanNetwork(network) {
       }
     }
   }
-  for (const agent of db.agents.filter((a) => a.networkId === network.id)) {
-    if (agent.lastHosts?.length && now() - agent.lastSeen < 10 * 60 * 1000) {
+  const agents = db.agents.filter((a) => a.networkId === network.id);
+  const onlineAgents = agents.filter((a) => a.lastSeen && now() - a.lastSeen < 60 * 1000);
+  out.agentOnline = onlineAgents.length;
+  let scannedNow = false;
+  if (onlineAgents.length) {
+    // طلب مسح فوري: الوكيل يفحص الشبكة المحلية ويرسل النتيجة خلال ثوانٍ
+    const since = now();
+    for (const a of onlineAgents) a.requestScanAt = since;
+    save();
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      if (onlineAgents.some((a) => (a.scanAckAt || 0) >= since)) { scannedNow = true; break; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  for (const agent of agents) {
+    const fresh = (agent.lastHostsAt || 0) > 0 && now() - agent.lastHostsAt < 15 * 60 * 1000;
+    // نستخدم نتائج مسح جاهزة حديثًا، أو نتائج مسح فوري وصلت للتو
+    if (agent.lastHosts?.length && (fresh || scannedNow)) {
       const res = mergeDiscovered(db, network.id, agent.lastHosts, 'agent');
       out.supported = true;
-      out.sources.push('agent');
+      if (!out.sources.includes('agent')) out.sources.push('agent');
+      out.found += agent.lastHosts.length;
       out.added += res.added.length;
       out.updated += res.updated.length;
     }
   }
   if (!out.supported) {
-    out.message = 'لا توجد وسيلة اكتشاف فعلية متصلة الآن: اربط راوترًا يدعم المعيار TR-064 أو شغّل الوكيل المنزلي على جهاز داخل الشبكة. صفحة الويب وحدها لا تستطيع فحص أجهزة الشبكة المحلية.';
+    if (agents.length && !onlineAgents.length) {
+      out.message = 'الوكيل المنزلي لهذه الشبكة غير متصل الآن. شغّله على جهاز داخل نفس شبكة الواي فاي (راجع: إعدادات الحماية ← الوكيل المنزلي) ثم أعد «فحص الشبكة الآن».';
+    } else if (agents.length) {
+      out.message = 'الوكيل المنزلي متصل لكنه لم يُرسل أجهزة بعد. تأكد من تشغيله على جهاز متصل بنفس الشبكة ثم أعد الفحص.';
+    } else {
+      out.message = 'لا توجد وسيلة اكتشاف فعلية متصلة الآن: اربط راوترًا يدعم المعيار TR-064 أو أنشئ وشغّل الوكيل المنزلي من «إعدادات الحماية ← الوكيل المنزلي». صفحة الويب وحدها لا تستطيع فحص أجهزة الشبكة المحلية.';
+    }
   } else {
-    out.message = `تم تحديث القائمة (المصادر: ${out.sources.map((s) => (s === 'router' ? 'الراوتر' : 'الوكيل المنزلي')).join(' و ')}) — أجهزة جديدة: ${out.added}`;
+    out.message = `تم فحص الشبكة (المصادر: ${out.sources.map((s) => (s === 'router' ? 'الراوتر' : 'الوكيل المنزلي')).join(' و ')}) — أجهزة مرصودة: ${out.found} — جديدة: ${out.added} — محدَّثة: ${out.updated}`;
   }
   save();
   return out;
@@ -1428,11 +1453,16 @@ export function registerApi(app) {
   });
 
   /* ============ الوكيل المنزلي ============ */
-  function publicAgent(a) {
-    return {
-      id: a.id, name: a.name, networkId: a.networkId, token: a.token, createdAt: a.createdAt, lastSeen: a.lastSeen || 0,
-      capabilities: a.capabilities || [], system: a.system || {}, hostCount: (a.lastHosts || []).length, version: a.version || '',
+  function publicAgent(a, withToken = false) {
+    const out = {
+      id: a.id, name: a.name, networkId: a.networkId, createdAt: a.createdAt, lastSeen: a.lastSeen || 0,
+      online: !!(a.lastSeen && now() - a.lastSeen < 60 * 1000),
+      capabilities: a.capabilities || [], system: a.system || {}, hostCount: (a.lastHosts || []).length,
+      hostCountAt: a.lastHostsAt || 0, version: a.version || '',
+      scanPending: !!(a.requestScanAt && a.requestScanAt > (a.scanAckAt || 0)),
     };
+    if (withToken) out.token = a.token;
+    return out;
   }
 
   function agentAuth(req, res, next) {
@@ -1462,7 +1492,7 @@ export function registerApi(app) {
     };
     db.agents.push(agent);
     save();
-    res.status(201).json({ agent: publicAgent(agent) });
+    res.status(201).json({ agent: publicAgent(agent, true) });
   });
 
   api.delete('/agents/:id', requireAuth, requireOwner, (req, res) => {
@@ -1485,6 +1515,8 @@ export function registerApi(app) {
       networkId: agent.networkId,
       networkName: getDb().networks.find((n) => n.id === agent.networkId)?.name || '',
       pollSec: clampNum(b.system?.intervalSec, 30, 5, 600),
+      fastPollSec: 4,
+      requestScan: !!(agent.requestScanAt && agent.requestScanAt > (agent.scanAckAt || 0)),
       serverTime: now(),
     });
   });
@@ -1494,6 +1526,8 @@ export function registerApi(app) {
     const agent = req.agent;
     const hosts = Array.isArray(req.body?.hosts) ? req.body.hosts.slice(0, 300) : [];
     agent.lastHosts = hosts.map((h) => ({ ip: cleanStr(h.ip, 60), mac: normalizeMac(h.mac || ''), hostname: cleanStr(h.hostname, 120), active: h.active !== false })).filter((h) => h.ip || h.mac);
+    agent.lastHostsAt = now();
+    if (agent.requestScanAt) agent.scanAckAt = agent.lastHostsAt;
     const result = mergeDiscovered(db, agent.networkId, agent.lastHosts, 'agent');
     save();
     res.json({ ok: true, added: result.added.length, updated: result.updated.length, total: agent.lastHosts.length });
