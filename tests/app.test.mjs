@@ -123,7 +123,7 @@ test('ملف طفل بقواعد حماية وجدول استخدام وتقري
   childId = c1.data.child.id;
   const c2 = await call('POST', '/children', { networkId, name: 'طفل 2', age: 8 });
   assert.equal(c2.status, 201);
-  assert.equal(c2.data.child.level, 'child');
+  assert.equal(c2.data.child.level, 'strict', 'العمر 8 سنوات يحصل تلقائيًا على المستوى الصارم');
   const patch = await call('PATCH', `/children/${childId}`, {
     dailyLimitMinutes: 120, blockedDomains: ['example-blocked.com'], allowedDomains: ['school.edu'],
   });
