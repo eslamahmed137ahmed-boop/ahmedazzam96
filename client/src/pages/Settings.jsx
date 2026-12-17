@@ -87,7 +87,11 @@ function AgentSection({ networkId, isOwner, apiBase }) {
   );
 }
 
-export default function Settings({ networkId, networks, network, meta, isOwner, isOwnerOrAdmin, reloadNetworks, apiBase }) {
+export default function Settings({ networkId, networks, network, user, reloadNetworks }) {
+  const isOwner = user?.role === 'owner';
+  const isOwnerOrAdmin = user?.role === 'owner' || user?.role === 'admin';
+  const apiBase = window.location.origin;
+  const meta = null;
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editNetwork, setEditNetwork] = useState(null);

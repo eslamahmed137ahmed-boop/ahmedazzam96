@@ -8,7 +8,7 @@ const TYPE_ICON = {
   usage_limit: 'clock', filtering_stopped: 'shield', agent_event: 'info', router_channel_set: 'settings',
 };
 
-export default function Alerts({ networkId, onUnreadChange }) {
+export default function Alerts({ networkId, refreshBadges, onUnreadChange }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
