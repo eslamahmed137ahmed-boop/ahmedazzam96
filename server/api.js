@@ -711,17 +711,14 @@ export function registerApi(app) {
     }
     try {
       const result = await driver.setWifiChannel(driverConfig(network), clampNum(req.body.index, 1, 1, 3), clampNum(req.body.channel, 6, 1, 140));
-      addEvent(dbRef(), { networkId: network.id, type: 'router_channel_set', title: `تم تغيير قناة الواي فاي إلى ${result.channel}`, detail: `الشبكة رقم ${result.index}`, alert: false });
+      const db = getDb();
+      addEvent(db, { networkId: network.id, type: 'router_channel_set', title: `تم تغيير قناة الواي فاي إلى ${result.channel}`, detail: `الشبكة رقم ${result.index}`, alert: false });
       save();
-      resolve(req, res, result);
       return res.json(result);
     } catch (err) {
       res.status(500).json({ error: `تعذر تغيير القناة: ${err.message}` });
     }
   });
-
-  function dbRef() { return getDb(); }
-  function resolve(_req, _res, _r) { /* no-op */ }
 
   /* ============ الأجهزة ============ */
   api.get('/devices', requireAuth, (req, res) => {
@@ -1601,7 +1598,7 @@ export function registerApi(app) {
     res.json({ ok: true });
   });
 
-  api.get('/agent/filter-rules', agentAuth, (req, res) => {
+  api.get('/agent/filter-rules', agentAuth, async (req, res) => {
     const db = getDb();
     const agent = req.agent;
     const children = db.children.filter((c) => c.networkId === agent.networkId);
