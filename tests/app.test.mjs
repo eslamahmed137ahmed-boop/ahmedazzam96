@@ -176,3 +176,58 @@ test('التصدير الاحتياطي واستعادة الحسابات بعد
   assert.ok(!backup.text.includes('StrongPass123'), 'يجب ألا تحتوي النسخة على كلمات مرور مكشوفة');
   assert.equal(fs.existsSync(path.join(DATA_DIR, 'db.json')), true);
 });
+
+test('زر «فحص الشبكة الآن» يطلب مسحًا فوريًا من الوكيل المنزلي ويعرض الأجهزة المكتشفة', async () => {
+  const net = await call('POST', '/networks', { name: 'شبكة الفحص', ssid: 'scan-test' });
+  assert.equal(net.status, 201);
+  const netId = net.data.network.id;
+
+  const ag = await call('POST', '/agents', { networkId: netId, name: 'وكيل اختبار' });
+  assert.equal(ag.status, 201);
+  const token = ag.data.agent.token;
+  assert.ok(token && token.startsWith('hg_'), 'رمز الوكيل يظهر مرة واحدة عند الإنشاء');
+  const list = await call('GET', `/agents?networkId=${netId}`);
+  assert.equal(list.data.agents[0].token, undefined, 'رمز الوكيل لا يُرجع في القائمة');
+
+  const agentFetch = (p, body) => fetch(`${BASE}/api${p}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  }).then((r) => r.json());
+
+  // أول نبضة: الوكيل متصل ولا يوجد طلب مسح بعد
+  const hb0 = await agentFetch('/agent/heartbeat', { name: 'وكيل اختبار', version: '1.1.0', capabilities: ['arp', 'tcp-sweep'], system: { intervalSec: 30 } });
+  assert.equal(hb0.requestScan, false);
+
+  // الموظف يضغط «فحص الشبكة الآن» (طلب غير متزامن) بينما يحاكي الاختبار استجابة الوكيل الفورية
+  const scanPromise = call('POST', `/networks/${netId}/scan`);
+  await new Promise((r) => setTimeout(r, 400));
+  const hb1 = await agentFetch('/agent/heartbeat', { name: 'وكيل اختبار', version: '1.1.0', capabilities: ['arp', 'tcp-sweep'], system: { intervalSec: 30 } });
+  assert.equal(hb1.requestScan, true, 'الخادم يجب أن يطلب من الوكيل مسحًا فوريًا');
+  const disc = await agentFetch('/agent/discover', {
+    hosts: [
+      { ip: '192.168.50.10', mac: 'AA:BB:CC:DD:EE:01', hostname: 'kid-laptop', active: true },
+      { ip: '192.168.50.1', mac: 'AA:BB:CC:DD:EE:02', hostname: 'router', active: true },
+    ],
+  });
+  assert.equal(disc.added, 2);
+
+  const scan = await scanPromise;
+  assert.equal(scan.status, 200);
+  assert.equal(scan.data.supported, true);
+  assert.ok(scan.data.sources.includes('agent'));
+  assert.ok(scan.data.found >= 2);
+  assert.ok(scan.data.onlineAgents >= 1 || scan.data.agentOnline >= 1);
+  assert.match(scan.data.message, /الوكيل المنزلي/);
+
+  const devs = await call('GET', `/devices?networkId=${netId}`);
+  assert.ok(devs.data.devices.some((d) => d.mac === 'AA:BB:CC:DD:EE:01'));
+});
+
+test('ملف الوكيل المنزلي قابل للتنزيل من التطبيق مباشرة', async () => {
+  const res = await fetch(`${BASE}/agent.mjs`);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.match(text, /--server/);
+  assert.match(text, /sweepSubnet/);
+});
