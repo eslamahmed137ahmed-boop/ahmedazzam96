@@ -40,7 +40,8 @@ function AgentSection({ networkId, isOwner, apiBase }) {
     try { await navigator.clipboard.writeText(text); toast('تم النسخ', 'ok'); } catch { toast('انسخ النص يدويًا', 'warn'); }
   };
 
-  const cmd = created ? `node agent/home-agent.mjs --server ${apiBase} --token ${created.token}` : '';
+  const cmd = created ? `curl -fsSL ${apiBase}/agent.mjs -o home-agent.mjs && node home-agent.mjs --server ${apiBase} --token ${created.token}` : '';
+  const cmdWin = created ? `irm ${apiBase}/agent.mjs -OutFile home-agent.mjs; node home-agent.mjs --server ${apiBase} --token ${created.token}` : '';
 
   return (
     <Card title="الوكيل المنزلي" subtitle="أداة تعمل على جهاز داخل منزلك لاكتشاف الأجهزة وفلترة DNS" icon="devices"
@@ -52,16 +53,20 @@ function AgentSection({ networkId, isOwner, apiBase }) {
       ) : null}>
       <Notice tone="info" icon="info">
         الوكيل المنزلي برنامج Node.js صغير (بدون تثبيت مكتبات) تشغّله على أي جهاز في شبكة البيت (حاسوب أو رزبيري باي أو تلفون بأداة Termux).
-        يقيس حالة الاتصال، يكتشف الأجهزة من جدول الجيران في الشبكة، ويستقبل قواعد حجب الأطفال من التطبيق. الفلترة الفعلية تحتاج توجيه DNS في الراوتر إلى عنوان الوكيل إذا رغبت بها.
+        يفحص الشبكة المحلية بمسح نشط (فحص عناوين الشبكة + جدول ARP) كل 30 ثانية وعند ضغط «فحص الشبكة الآن» في قسم الأجهزة، ويستقبل قواعد حجب الأطفال من التطبيق. الفلترة الفعلية تحتاج توجيه DNS في الراوتر إلى عنوان الوكيل إذا رغبت بها.
         التطبيق وحده (بدون الوكيل أو راوتر متوافق) لا يستطيع رؤية الأجهزة المتصلة بشبكة المنزل لأن ذلك مستحيل تقنيًا من صفحة ويب.
       </Notice>
       {created && (
         <Notice tone="warn" style={{ marginTop: 10 }}>
           <div><strong>انسخ الرمز الآن — لن يُظهر مرة أخرى:</strong></div>
           <div dir="ltr" className="mono" style={{ wordBreak: 'break-all', margin: '6px 0' }}>{created.token}</div>
-          <div>أمر التشغيل:</div>
+          <div>أمر التشغيل (Linux / macOS / Android Termux) — ينزّل الوكيل ويشغّله مباشرة:</div>
           <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 8, borderRadius: 8 }}>{cmd}</pre>
-          <Btn size="sm" variant="secondary" onClick={() => copy(cmd)}>نسخ الأمر</Btn>
+          <Btn size="sm" variant="secondary" onClick={() => copy(cmd)}>نسخ أمر Linux / Mac</Btn>
+          <div style={{ marginTop: 8 }}>أمر التشغيل على Windows (PowerShell):</div>
+          <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 8, borderRadius: 8 }}>{cmdWin}</pre>
+          <Btn size="sm" variant="secondary" onClick={() => copy(cmdWin)}>نسخ أمر Windows</Btn>
+          <div style={{ marginTop: 8 }} className="small">شغّل الوكيل على جهاز متصل بنفس شبكة الواي فاي واتركه يعمل، ثم اضغط «فحص الشبكة الآن» من قسم «الأجهزة» — سينفذ الوكيل مسحًا فوريًا ويعرض النتائج خلال ثوانٍ.</div>
         </Notice>
       )}
       {loading ? <Loading /> : agents.length === 0 ? (
@@ -69,13 +74,14 @@ function AgentSection({ networkId, isOwner, apiBase }) {
       ) : (
         <div className="stack-sm" style={{ marginTop: 10 }}>
           {agents.map((a) => {
-            const online = a.lastSeen && Date.now() - a.lastSeen < 5 * 60 * 1000;
+            const online = a.online !== undefined ? a.online : (a.lastSeen && Date.now() - a.lastSeen < 60 * 1000);
             return (
               <div className="row-item" key={a.id}>
                 <Badge tone={online ? 'ok' : 'muted'}>{online ? 'متصل' : 'غير متصل'}</Badge>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600 }}>{a.name}</div>
-                  <div className="small muted">آخر ظهور: {a.lastSeen ? fmtAgo(a.lastSeen) : 'لم يتصل بعد'} — أجهزة مرصودة: {a.hostCount} — القدرات: {(a.capabilities || []).join('، ') || '—'}</div>
+                  <div className="small muted">آخر ظهور: {a.lastSeen ? fmtAgo(a.lastSeen) : 'لم يتصل بعد'} — أجهزة مرصودة: {a.hostCount}{a.hostCountAt ? ` (آخر مسح: ${fmtAgo(a.hostCountAt)})` : ' (لم يمسح بعد)'} — القدرات: {(a.capabilities || []).join('، ') || '—'}</div>
+                  {online && <div className="small muted">شغّل «فحص الشبكة الآن» من قسم الأجهزة لطلب مسح فوري من هذا الوكيل.</div>}
                 </div>
                 {isOwner && <Btn size="sm" variant="danger" icon="trash" onClick={() => remove(a.id)}>حذف</Btn>}
               </div>

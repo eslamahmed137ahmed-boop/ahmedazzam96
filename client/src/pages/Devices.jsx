@@ -124,9 +124,10 @@ export default function Devices({ networkId, network, reloadNetworks, toast: t }
       <Card title="فحص الأجهزة المتصلة" subtitle="اكتشاف كل الأجهزة على شبكة الواي فاي — وليس أجهزة الأطفال فقط" icon="devices"
         actions={<div className="row-gap"><Btn icon="plus" variant="secondary" size="sm" onClick={() => setShowAdd(true)}>إضافة يدويًا</Btn><Btn icon="scan" loading={scanning} onClick={scan}>فحص الشبكة الآن</Btn></div>}>
         {!supportsScan && (
-          <Notice tone="info" icon="info">اكتشاف الأجهزة يحتاج «الوكيل المنزلي» على جهاز داخل البيت أو تكامل راوتر مدعوم. يمكنك حاليًا إضافة الأجهزة يدويًا أو تجربة بيانات وهمية من الإعدادات.</Notice>
+          <Notice tone="info" icon="info">اكتشاف الأجهزة يحتاج «الوكيل المنزلي» على جهاز متصل بنفس شبكة الواي فاي أو تكامل راوتر مدعوم. أنشئ وكيلًا وشغّل أمر التشغيل من «إعدادات الحماية ← الوكيل المنزلي» ثم اضغط «فحص الشبكة الآن». يمكنك أيضًا إضافة الأجهزة يدويًا.</Notice>
         )}
         {scanMsg && <Notice tone={supportsScan ? 'info' : 'warn'}>{scanMsg}</Notice>}
+        {!supportsScan && !scanMsg && <div className="small muted">بعد تشغيل الوكيل اضغط «فحص الشبكة الآن» ليطلب التطبيق مسحًا فوريًا للشبكة المحلية.</div>}
         {supportsScan && !scanMsg && <div className="small muted">الفحص يستخدم {network?.summary?.agent ? `الوكيل المنزلي (${network.summary.agent.name})` : 'وحدة الراوتر'}.</div>}
       </Card>
 
